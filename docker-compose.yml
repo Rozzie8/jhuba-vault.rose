@@ -10,6 +10,13 @@ services:
       - ./backend/.env
     environment:
       NODE_ENV: production
+<<<<<<< Updated upstream
+=======
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-before-production}
+      JWT_EXPIRES_IN: 1d
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:4200}
+      PORT: 3000
+>>>>>>> Stashed changes
     ports:
       - "3000:3000"
     healthcheck:

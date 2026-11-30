@@ -118,11 +118,14 @@ The Compose backend reads the existing remote Prisma configuration from
 docker compose up --build
 ```
 
-The API waits for PostgreSQL to become healthy and applies pending Prisma
-migrations before starting. It is available at `http://localhost:3000/api`;
-the health endpoint is `http://localhost:3000/api/health`. The frontend
-development server runs at `http://localhost:4200` and proxies `/api` requests
-to the backend.
+The API waits for PostgreSQL to become healthy, then uses `DATABASE_URL` from
+`backend/.env` and applies pending Prisma migrations to that database before
+starting. Make sure the URL is reachable from the container. To use the
+Compose-managed PostgreSQL service, set it to
+`postgresql://postgres:postgres@postgres:5432/jhub_africa_vault?schema=public`.
+The API is available at `http://localhost:3000/api`; the health endpoint is
+`http://localhost:3000/api/health`. The frontend development server runs at
+`http://localhost:4200` and proxies `/api` requests to the backend.
 
 The Compose JWT secret default is for local development only. Set `JWT_SECRET`
 in the shell or a root `.env` file to a strong secret before using the stack
