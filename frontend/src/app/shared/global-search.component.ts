@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 import { AdminSearchResult, AdminService } from '../core/api.service';
-import { AssetStore } from '../state/asset.store';
+import { AssetStore } from '../features/catalogue/data-access/asset.store';
 
 const TYPE_ICON: Record<AdminSearchResult['type'], string> = {
   asset: 'pi-box',

@@ -1,13 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, PLATFORM_ID, computed, effect, inject, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import { Role } from './core/models';
-import { AuthStore } from './features/auth/data-access/auth.store';
-import { RequestStore } from './features/requests/data-access/request.store';
-import { GlobalSearchComponent } from './shared/ui/global-search.component';
-import { OverlayHostComponent } from './shared/ui/overlay-host.component';
-import { BrandLogoComponent } from './shared/ui/brand-logo.component';
+import { AuthStore } from './state/auth.store';
+import { RequestStore } from './state/request.store';
+import { GlobalSearchComponent } from './shared/global-search.component';
+import { OverlayHostComponent } from './shared/overlay-host.component';
+import { initials } from './shared/format';
+import { AskHubComponent } from './features/ask-hub.component';
 
 interface NavItem {
   label: string;
@@ -63,7 +65,7 @@ const INNOVATOR_NAV: NavGroup[] = [
 @Component({
   selector: 'jhub-root',
   standalone: true,
-  imports: [RouterLink, RouterOutlet, GlobalSearchComponent, OverlayHostComponent],
+  imports: [RouterLink, RouterOutlet, GlobalSearchComponent, OverlayHostComponent, AskHubComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
@@ -72,7 +74,8 @@ export class AppComponent {
   protected readonly auth = inject(AuthStore);
   protected readonly cart = inject(RequestStore);
   private readonly router = inject(Router);
-  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly platformId = inject(PLATFORM_ID);
   protected readonly Role = Role;
   protected readonly year = new Date().getFullYear();
   protected readonly menuOpen = signal(false);
@@ -91,6 +94,9 @@ export class AppComponent {
   protected readonly isAdmin = computed(() => this.auth.user()?.role === Role.ADMIN);
   protected readonly isAuthRoute = computed(() => ['/auth/login', '/auth/register', '/admin/login'].includes(this.path()));
   protected readonly navGroups = computed(() => this.isAdmin() ? ADMIN_NAV : INNOVATOR_NAV);
+  private readonly hasSession = computed(
+    () => !!this.auth.user() || (isPlatformBrowser(this.platformId) && !this.auth.isHydrated() && !!localStorage.getItem('jhub_access_token'))
+  );
   protected readonly layout = computed<Layout>(() => {
     const path = this.path();
     if (path.startsWith('/auth/') || path === '/admin/login') return 'bare';
@@ -132,8 +138,16 @@ export class AppComponent {
     this.auth.signOut();
   }
 
+  protected closeMenu(): void {
+    this.menuOpen.set(false);
+  }
+
+  @HostListener('document:click', ['$event'])
   protected onDocumentClick(event: MouseEvent): void {
-    const menu = this.host.nativeElement.querySelector('.user-menu');
-    if (menu && !menu.contains(event.target as Node)) this.userMenuOpen.set(false);
+    const target = event.target as Node;
+    const userMenu = this.host.nativeElement.querySelector('.user-menu');
+    const navigation = this.host.nativeElement.querySelector('.public-header, .sidebar');
+    if (userMenu && !userMenu.contains(target)) this.userMenuOpen.set(false);
+    if (navigation && !navigation.contains(target)) this.menuOpen.set(false);
   }
 }

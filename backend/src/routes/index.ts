@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
 import multer from 'multer';
 import { Prisma, RequestStatus, Role } from '@prisma/client';
-import { prisma } from '../config/prisma';
+import { prisma, withDatabaseTimeout } from '../config/prisma';
 import { HttpError } from '../middleware/errors';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { adminRequestQuery, adminRequestSchema, adminSearchQuery, assetQuery, assetSchema, kenyanPhoneNumberSchema, loginSchema, registerSchema, rejectSchema, requestSchema, statusQuery } from '../validators/schemas';
@@ -11,6 +11,9 @@ import { audit } from '../services/audit.service';
 import { sendApprovalEmail } from '../services/mail.service';
 import { deleteImage, uploadImage } from '../services/media.service';
 import { isSupportedImageFile } from '../services/image-validation';
+import { listAssets } from '../services/asset.service';
+import { createRequestForInnovator, getRequestById, getRequestForInnovator, includeRequest, listInnovatorRequests } from '../services/request.service';
+import assistantRouter from './ai.routes';
 
 const router = Router();
 const routeId = (req: Request): string => { const value = req.params.id; return Array.isArray(value) ? value[0] : value; };
@@ -25,40 +28,9 @@ const requestListAssetSelect = { id: true, assetTag: true, name: true } as const
 const requestInnovatorSelect = { id: true, fullName: true, email: true, phoneNumber: true, identificationId: true, department: true, role: true } as const;
 const requestListInclude = { innovator: { select: requestInnovatorSelect }, requestItems: { include: { asset: { select: requestListAssetSelect } } } } as const satisfies Prisma.AssetRequestInclude;
 const includeRequest = { innovator: { select: requestInnovatorSelect }, teamMembers: true, requestItems: { include: { asset: true } } } as const satisfies Prisma.AssetRequestInclude;
+router.use('/ai', assistantRouter);
 
-async function createRequestForInnovator(input: ReturnType<typeof requestSchema.parse>, innovatorId: string, actorId?: string) {
-  const assetIds = input.items.map(item => item.assetId);
-  if (new Set(assetIds).size !== assetIds.length) throw new HttpError(422, 'DUPLICATE_ASSET', 'Each asset may only appear once in a request');
-  const expectedReturn = new Date(input.startDate);
-  expectedReturn.setDate(expectedReturn.getDate() + input.loanDays);
-  return prisma.$transaction(async tx => {
-    const innovator = await tx.user.findUnique({ where: { id: innovatorId }, select: { id: true, role: true } });
-    if (!innovator || innovator.role !== Role.INNOVATOR) throw new HttpError(404, 'INNOVATOR_NOT_FOUND', 'Innovator not found');
-    const assets = await tx.asset.findMany({ where: { id: { in: assetIds } } });
-    if (assets.length !== input.items.length) throw new HttpError(404, 'ASSET_NOT_FOUND', 'One or more assets were not found');
-    for (const item of input.items) {
-      const asset = assets.find(candidate => candidate.id === item.assetId)!;
-      if (item.quantity > asset.availableQty) throw new HttpError(409, 'INSUFFICIENT_INVENTORY', `Insufficient inventory for ${asset.name}`);
-    }
-    const created = await tx.assetRequest.create({
-      data: {
-        projectName: input.projectName,
-        projectAbstract: input.projectAbstract,
-        loanDays: input.loanDays,
-        startDate: input.startDate,
-        expectedReturn,
-        innovatorId,
-        teamMembers: { create: input.teamMembers },
-        requestItems: { create: input.items }
-      },
-      include: includeRequest
-    });
-    if (actorId) await audit(tx, actorId, 'ADMIN_REQUEST_CREATED', 'AssetRequest', created.id, { innovatorId });
-    return created;
-  });
-}
-
-router.get('/health', async (_req, res) => { await prisma.$queryRaw`SELECT 1`; res.json({ success: true, data: { status: 'ok', service: 'jhub-africa-vault-api' } }); });
+router.get('/health', async (_req, res) => { try { await withDatabaseTimeout(prisma.$queryRaw`SELECT 1`); res.json({ success: true, data: { status: 'ok', service: 'jhub-africa-vault-api' } }); } catch (error) { console.error('Database health check failed', error); res.status(503).json({ success: false, message: 'Unable to load inventory. Please try again.', error: 'DATABASE_UNAVAILABLE' }); } });
 
 router.post('/auth/register', async (req, res) => { const input = registerSchema.parse(req.body); const { password: _password, ...profile } = input; const passwordHash = await bcrypt.hash(input.password, 12); try { const user = await prisma.user.create({ data: { ...profile, passwordHash }, select: { id: true, fullName: true, email: true, phoneNumber: true, identificationId: true, department: true, bio: true, githubUrl: true, avatarUrl: true, role: true, createdAt: true, updatedAt: true } }); setAuthCookie(res, signToken(user.id, user.role)); res.status(201).json({ success: true, data: { user } }); } catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new HttpError(409, 'DUPLICATE_USER', 'Email or identification number already exists'); throw error; } });
 router.post('/auth/login', async (req, res) => { const input = loginSchema.parse(req.body); const user = await prisma.user.findUnique({ where: { email: input.email } }); if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) throw new HttpError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect'); setAuthCookie(res, signToken(user.id, user.role)); res.json({ success: true, data: { user: publicUser(user) } }); });
