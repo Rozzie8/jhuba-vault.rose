@@ -70,6 +70,10 @@ Frontend runs on:
 http://localhost:4200
 ```
 
+The Angular SSR server allows `localhost` and `127.0.0.1` by default. When
+deploying SSR behind a public hostname, set `NG_ALLOWED_HOSTS` to a
+comma-separated list of the expected hostnames; do not allow arbitrary hosts.
+
 ---
 
 ## Backend Setup

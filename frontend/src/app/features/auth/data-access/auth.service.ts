@@ -18,7 +18,6 @@ export interface RegistrationData extends AuthCredentials {
 
 export interface AuthResponse {
   user: User;
-  token: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -31,6 +30,10 @@ export class AuthService {
 
   register(data: RegistrationData): Observable<AuthResponse> {
     return this.http.post<ApiResponse<AuthResponse>>(`${API_URL}/auth/register`, data).pipe(map(response => response.data));
+  }
+
+  logout(): Observable<void> {
+    return this.http.post<void>(`${API_URL}/auth/logout`, {});
   }
 
   me(): Observable<User> {
